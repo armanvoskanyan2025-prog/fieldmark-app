@@ -10,3 +10,4 @@ dist/
 ios/
 android/
 .claude/
+node_modules
