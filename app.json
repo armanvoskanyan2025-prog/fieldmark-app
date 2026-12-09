@@ -1,25 +1,80 @@
 {
   "expo": {
-    "name": "fieldmark-app",
-    "slug": "fieldmark-app",
+    "name": "Fieldmark",
+    "slug": "fieldmark",
+    "scheme": "fieldmark",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
+    "backgroundColor": "#17171A",
     "ios": {
-      "supportsTablet": true
+      "bundleIdentifier": "am.fieldmark.app",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "Fieldmark показывает объекты рядом с вами на карте.",
+        "NSCameraUsageDescription": "Камера нужна, чтобы сфотографировать ваш объект при размещении.",
+        "NSPhotoLibraryUsageDescription": "Доступ к фото нужен, чтобы добавить снимки вашего объекта при размещении.",
+        "ITSAppUsesNonExemptEncryption": false,
+        "LSApplicationQueriesSchemes": [
+          "whatsapp",
+          "tel",
+          "tg",
+          "viber",
+          "comgooglemaps"
+        ]
+      },
+      "associatedDomains": []
     },
     "android": {
+      "package": "am.fieldmark.app",
+      "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
+        "backgroundColor": "#17171A",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
       },
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
+      ],
       "predictiveBackGestureEnabled": false
     },
-    "web": {
-      "favicon": "./assets/favicon.png"
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/logo-white.png",
+          "imageWidth": 260,
+          "resizeMode": "contain",
+          "backgroundColor": "#17171A"
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Fieldmark показывает объекты рядом с вами на карте."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#17171A"
+        }
+      ]
+    ],
+    "owner": "armanvosks-team",
+    "extra": {
+      "eas": {
+        "projectId": "3b78ef8c-d360-4518-b55c-b5480371ba22"
+      }
     }
   }
 }
