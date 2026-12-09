@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "light",
-    "backgroundColor": "#17171A",
+    "backgroundColor": "#000000",
     "ios": {
       "bundleIdentifier": "am.fieldmark.app",
       "buildNumber": "1",
@@ -31,7 +31,7 @@
       "package": "am.fieldmark.app",
       "versionCode": 1,
       "adaptiveIcon": {
-        "backgroundColor": "#17171A",
+        "backgroundColor": "#000000",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -54,7 +54,7 @@
           "image": "./assets/logo-white.png",
           "imageWidth": 260,
           "resizeMode": "contain",
-          "backgroundColor": "#17171A"
+          "backgroundColor": "#000000"
         }
       ],
       [
@@ -66,7 +66,7 @@
       [
         "expo-notifications",
         {
-          "color": "#17171A"
+          "color": "#000000"
         }
       ]
     ],

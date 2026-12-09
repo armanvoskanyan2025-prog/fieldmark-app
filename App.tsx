@@ -249,7 +249,7 @@ export default function App() {
   /* ---------- Экраны ---------- */
   if (!ready) {
     return (
-      <View style={[s.fill, s.center, { backgroundColor: C.ink }]}>
+      <View style={[s.fill, s.center, { backgroundColor: '#000' }]}>
         <ActivityIndicator color="#fff" />
       </View>
     );
@@ -258,7 +258,7 @@ export default function App() {
   if (!country) {
     return (
       <SafeAreaProvider>
-        <SafeAreaView style={[s.fill, { backgroundColor: C.ink }]}>
+        <SafeAreaView style={[s.fill, { backgroundColor: '#000' }]}>
           <StatusBar style="light" />
           <View style={s.pickWrap}>
             <Image source={require('./assets/logo-white.png')} style={s.pickLogo} resizeMode="contain" />
