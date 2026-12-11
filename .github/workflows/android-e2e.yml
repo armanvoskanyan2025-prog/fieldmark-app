@@ -1,0 +1,52 @@
+name: Android e2e test and screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      apk_url:
+        description: 'URL of the EAS Android .apk'
+        required: true
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Download app and Maestro
+        run: |
+          curl -sSL "${{ github.event.inputs.apk_url }}" -o app.apk
+          ls -la app.apk
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+
+      - name: Run test on emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_7_pro
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: |
+            adb install -r app.apk
+            adb shell settings put system time_12_24 24 || true
+            mkdir -p shots maestro-out
+            cd shots && (maestro test ../.maestro/app-smoke.yaml --test-output-dir ../maestro-out --format junit --output ../maestro-out/report.xml > ../maestro-out/log.txt 2>&1 || echo "TEST FAILED" >> ../maestro-out/log.txt); cd ..; adb exec-out screencap -p > shots/zz_final.png || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-e2e-result
+          path: |
+            shots
+            maestro-out
+            ~/.maestro/tests
