@@ -74,6 +74,7 @@ const TXT = {
     am: 'Армения', ge: 'Грузия', city_am: 'Ереван', city_ge: 'Тбилиси',
     offline: 'Нет соединения', offlineHint: 'Проверьте интернет. Избранное доступно и без сети.', retry: 'Повторить',
     waHello: 'Здравствуйте! Пишу из приложения Филдмарк.', version: 'версия',
+    account: 'Личный кабинет', projects: 'Проекты', about: 'О компании', contacts: 'Контакты',
   },
   en: {
     home: 'Properties', favs: 'Favorites', add: 'List', more: 'More', back: 'Back',
@@ -84,6 +85,7 @@ const TXT = {
     am: 'Armenia', ge: 'Georgia', city_am: 'Yerevan', city_ge: 'Tbilisi',
     offline: 'No connection', offlineHint: 'Check your internet. Favorites work offline.', retry: 'Try again',
     waHello: 'Hello! I am writing from the Fieldmark app.', version: 'version',
+    account: 'My account', projects: 'Projects', about: 'About us', contacts: 'Contacts',
   },
   hy: {
     home: 'Գույքեր', favs: 'Ընտրյալներ', add: 'Տեղադրել', more: 'Ավելին', back: 'Հետ',
@@ -94,6 +96,7 @@ const TXT = {
     am: 'Հայաստան', ge: 'Վրաստան', city_am: 'Երևան', city_ge: 'Թբիլիսի',
     offline: 'Կապ չկա', offlineHint: 'Ստուգեք ինտերնետը։ Ընտրյալները հասանելի են առանց ցանցի։', retry: 'Կրկնել',
     waHello: 'Բարև Ձեզ։ Գրում եմ Ֆիլդմարկ հավելվածից։', version: 'տարբերակ',
+    account: 'Անձնական էջ', projects: 'Նախագծեր', about: 'Մեր մասին', contacts: 'Կոնտակտներ',
   },
   ka: {
     home: 'ობიექტები', favs: 'რჩეულები', add: 'განთავსება', more: 'მეტი', back: 'უკან',
@@ -104,6 +107,7 @@ const TXT = {
     am: 'სომხეთი', ge: 'საქართველო', city_am: 'ერევანი', city_ge: 'თბილისი',
     offline: 'კავშირი არ არის', offlineHint: 'შეამოწმეთ ინტერნეტი. რჩეულები ხელმისაწვდომია ქსელის გარეშე.', retry: 'თავიდან',
     waHello: 'გამარჯობა! გწერთ ფილდმარკის აპლიკაციიდან.', version: 'ვერსია',
+    account: 'პირადი კაბინეტი', projects: 'პროექტები', about: 'ჩვენ შესახებ', contacts: 'კონტაქტები',
   },
 };
 type Dict = typeof TXT.ru;
@@ -184,7 +188,7 @@ const pathOf = (url: string) => {
   }
 };
 /* у страниц /p/... на сайте уже есть свои кнопки «Карта» и «Назад» */
-const hasOwnBack = (url: string) => /^\/p\/[a-z]{2}\//.test(pathOf(url));
+const hasOwnBack = (url: string) => /^\/(p\/[a-z]{2}\/|owner|owner-test)/.test(pathOf(url));
 const isHome = (url: string) => {
   const p = pathOf(url);
   return p === '/' || p === '' || p === '/index.html';
@@ -638,7 +642,23 @@ export default function App() {
               contentContainerStyle={{ padding: 20, paddingTop: 8 }}
               renderItem={() => (
                 <View>
-                  <Text style={[s.h1, { paddingHorizontal: 0 }]}>
+                  {(
+                    [
+                      ['person-circle-outline', T.account, `${country.site}/owner/`],
+                      ['business-outline', T.projects, `${country.site}/p/${lang}/`],
+                      ['information-circle-outline', T.about, `${country.site}/about.html`],
+                      ['location-outline', T.contacts, `${country.site}/contacts.html`],
+                    ] as [any, string, string][]
+                  ).map(([ic, label, url]) => (
+                    <Pressable key={url} style={s.row} onPress={() => openUrl(url)}>
+                      <Ionicons name={ic} size={21} color={C.ink} />
+                      <Text style={s.rowTxt}>{label}</Text>
+                      <Ionicons name="chevron-forward" size={18} color={C.mute} />
+                    </Pressable>
+                  ))}
+
+                  <View style={s.sep} />
+                  <Text style={[s.h1, { paddingHorizontal: 0, paddingTop: 0 }]}>
                     {T.contact} · {country.flag} {T[`city_${country.key}` as 'city_am']}
                   </Text>
                   <Pressable style={[s.bigBtn, { backgroundColor: C.call }]} onPress={call}>
