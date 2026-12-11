@@ -221,6 +221,8 @@ const INJECT = `
   }
   function send(){ try{ window.ReactNativeWebView.postMessage(JSON.stringify({t:'page',title:document.title||'',url:location.href,ownBack:ownBack()})); }catch(e){} }
   send(); setTimeout(send,800); setTimeout(send,2000);
+  /* «Назад» сайта на первой странице поверх карты — закрыть её и вернуться к карте */
+  try{ var _b=history.back.bind(history); history.back=function(){ if(history.length<=1){ try{window.ReactNativeWebView.postMessage(JSON.stringify({t:'close'}));}catch(e){} } else { _b(); } }; }catch(e){}
   var _p=history.pushState; history.pushState=function(){ _p.apply(this,arguments); setTimeout(send,300); };
   window.addEventListener('popstate',function(){ setTimeout(send,300); });
   document.documentElement.classList.add('fm-app');
@@ -256,10 +258,31 @@ export default function App() {
   const [page, setPage] = useState<{ url: string; title: string; ownBack?: boolean }>({ url: '', title: '' });
   const [startUrl, setStartUrl] = useState<string>('');
   const [webKey, setWebKey] = useState(0);
-  const web = useRef<WebView>(null);
+  const web = useRef<WebView>(null); // страница поверх карты (объект, кабинет, «О компании»…)
+  const mapWeb = useRef<WebView>(null); // карта — живёт всё время, не перезагружается
+  const [pageOpen, setPageOpen] = useState(false);
+  const [pageUrl, setPageUrl] = useState('');
+  const mapCover = useRef(new Animated.Value(1)).current;
+  const mapCoverTimer = useRef<any>(null);
   const firstLangRef = useRef<string>(''); // язык сайта, выбранный на первом экране
 
   const T: Dict = TXT[lang] || TXT.ru;
+
+  /* карта и страницы: карта не перезагружается, страницы открываются поверх неё */
+  const openPage = (url: string) => {
+    setCanBack(false);
+    setPage({ url, title: '' });
+    setPageUrl(url + (url.includes('#') ? '' : `#a${Date.now()}`));
+    setPageOpen(true);
+    setTab('site');
+  };
+  const closePage = () => {
+    setPageOpen(false);
+    setPageUrl('');
+    setCanBack(false);
+    setPage({ url: '', title: '' });
+    setTab('site');
+  };
 
   /* загрузка сохранённого */
   useEffect(() => {
@@ -300,17 +323,19 @@ export default function App() {
   useEffect(() => {
     const h = BackHandler.addEventListener('hardwareBackPress', () => {
       if (tab !== 'site') {
-        setTab('site');
+        closePage();
         return true;
       }
-      if (canBack) {
-        web.current?.goBack();
+      if (pageOpen) {
+        if (canBack) web.current?.goBack();
+        else closePage();
         return true;
       }
       return false;
     });
     return () => h.remove();
-  }, [canBack, tab]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canBack, tab, pageOpen]);
 
   const saveFavs = async (next: Record<string, Fav[]>) => {
     setFavs(next);
@@ -341,6 +366,8 @@ export default function App() {
     setCountry(c);
     setStartUrl(c.site);
     setWebKey((x) => x + 1);
+    setPageOpen(false);
+    setPageUrl('');
     setTab('site');
     setPickCountry(null);
   };
@@ -355,9 +382,14 @@ export default function App() {
     setLang(l);
     await AsyncStorage.setItem(K_LANG, l);
     setCountry(c);
-    setStartUrl(url || c.site);
+    setStartUrl(c.site);
     setWebKey((x) => x + 1);
-    setTab('site');
+    if (url && !isHome(url)) openPage(url);
+    else {
+      setPageOpen(false);
+      setPageUrl('');
+      setTab('site');
+    }
   };
 
   const changeLang = async (l: Lang) => {
@@ -365,9 +397,9 @@ export default function App() {
     setLang(l);
     await AsyncStorage.setItem(K_LANG, l);
     const code = siteCode(country, l);
-    web.current?.injectJavaScript(
-      `try{localStorage.setItem('fm-site-lang',${JSON.stringify(code)});}catch(e){} location.reload(); true;`
-    );
+    const js = `try{localStorage.setItem('fm-site-lang',${JSON.stringify(code)});}catch(e){} location.reload(); true;`;
+    mapWeb.current?.injectJavaScript(js);
+    if (pageOpen) web.current?.injectJavaScript(js);
     setTab('site');
   };
 
@@ -377,25 +409,25 @@ export default function App() {
       switchCountry(c.key, url);
       return;
     }
-    setTab('site');
-    setStartUrl(url + (url.includes('#') ? '' : `#a${Date.now()}`));
+    if (isHome(url)) closePage();
+    else openPage(url);
   };
 
   const removeFav = async (f: Fav) => {
     const h = hostOf(f.u);
     const next = { ...favs, [h]: (favs[h] || []).filter((x) => x.u !== f.u) };
     await saveFavs(next);
-    if (country && h === country.host && tab !== 'favs') {
-      web.current?.injectJavaScript(`window.fmFavRemove && window.fmFavRemove(${JSON.stringify(f.u)}); true;`);
-    } else if (country && h === country.host) {
-      web.current?.injectJavaScript(`window.fmFavRemove && window.fmFavRemove(${JSON.stringify(f.u)}); true;`);
+    if (country && h === country.host) {
+      const js = `window.fmFavRemove && window.fmFavRemove(${JSON.stringify(f.u)}); true;`;
+      mapWeb.current?.injectJavaScript(js);
+      if (pageOpen) web.current?.injectJavaScript(js);
     } else {
       await savePending({ ...pending, [h]: [...(pending[h] || []), f.u] });
     }
   };
 
   /* сообщения с сайта */
-  const onMessage = (e: any) => {
+  const onMessage = (e: any, fromPage = false) => {
     let m: any;
     try {
       m = JSON.parse(e.nativeEvent.data);
@@ -403,7 +435,11 @@ export default function App() {
       return;
     }
     if (!m || !m.t) return;
-    if (m.t === 'page') setPage({ url: m.url, title: m.title, ownBack: !!m.ownBack });
+    if (m.t === 'page') {
+      if (fromPage) setPage({ url: m.url, title: m.title, ownBack: !!m.ownBack });
+    } else if (m.t === 'close') {
+      if (fromPage) closePage();
+    }
     else if (m.t === 'favs' && Array.isArray(m.list) && country) {
       const h = country.host;
       const drop = pending[h] || [];
@@ -426,10 +462,17 @@ export default function App() {
   const onLoadEnd = () => {
     setLoading(false);
     hideCover();
+  };
+  const onMapLoadEnd = () => {
+    clearTimeout(mapCoverTimer.current);
+    mapCoverTimer.current = setTimeout(
+      () => Animated.timing(mapCover, { toValue: 0, duration: 320, useNativeDriver: true }).start(),
+      450
+    );
     if (!country) return;
     const drop = pending[country.host];
     if (drop && drop.length) {
-      web.current?.injectJavaScript(
+      mapWeb.current?.injectJavaScript(
         `(function(){var a=${JSON.stringify(drop)};a.forEach(function(u){window.fmFavRemove&&window.fmFavRemove(u)});})(); true;`
       );
       const next = { ...pending };
@@ -439,11 +482,21 @@ export default function App() {
   };
 
   /* куда можно уходить внутри приложения, что открывать снаружи */
-  const onShouldStart = useCallback(
-    (req: { url: string }) => {
+  const route = (req: { url: string; isTopFrame?: boolean }, onMap: boolean) => {
       const u = req.url;
       if (!country) return false;
       if (u.startsWith('about:') || u.startsWith('data:') || u.startsWith('blob:')) return true;
+      if (req.isTopFrame !== false && sameSite(u, country)) {
+        /* с карты любая страница сайта открывается поверх неё; со страницы «на главную» — назад к карте */
+        if (onMap && !isHome(u)) {
+          openPage(u);
+          return false;
+        }
+        if (!onMap && isHome(u)) {
+          closePage();
+          return false;
+        }
+      }
       if (/^(tel|mailto|sms|whatsapp|viber|tg|geo|intent|maps|comgooglemaps):/i.test(u)) {
         Linking.openURL(u).catch(() => {});
         return false;
@@ -456,10 +509,9 @@ export default function App() {
       }
       Linking.openURL(u).catch(() => {});
       return false;
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [country, lang]
-  );
+  };
+  const onShouldStartMap = (req: any) => route(req, true);
+  const onShouldStart = (req: any) => route(req, false);
 
   const onNav = (n: WebViewNavigation) => {
     setCanBack(n.canGoBack);
@@ -538,10 +590,7 @@ export default function App() {
     Linking.openURL(`https://wa.me/${country.whatsapp}?text=${encodeURIComponent(T.waHello)}`).catch(() => {});
 
   /* «Объекты», «Назад» и свайп вправо — всегда на карту */
-  const goMap = () => {
-    if (!(tab === 'site' && isHome(page.url))) setStartUrl(country.site + `/#h${Date.now()}`);
-    setTab('site');
-  };
+  const goMap = () => closePage();
   const swipe = PanResponder.create({
     onMoveShouldSetPanResponder: (_e, g) => g.dx > 18 && Math.abs(g.dy) < Math.abs(g.dx) * 0.6,
     onPanResponderRelease: (_e, g) => {
@@ -555,10 +604,10 @@ export default function App() {
     </Pressable>
   );
 
-  const onOwner = /\/owner/.test(pathOf(page.url));
+  const onOwner = pageOpen && /\/owner/.test(pathOf(page.url));
   const active: 'home' | 'favs' | 'add' | 'more' =
     tab === 'favs' ? 'favs' : tab === 'more' ? 'more' : onOwner ? 'add' : 'home';
-  const showBack = tab === 'site' && canBack && !!page.url && !isHome(page.url) && !hasOwnBack(page.url) && !page.ownBack;
+  const showBack = tab === 'site' && pageOpen && !hasOwnBack(page.url) && !page.ownBack;
 
   /* скрипт до загрузки: язык, выбранный в приложении, — один раз для каждого сайта */
   const BEFORE = `(function(){try{var k='fm-app-lang-set';if(!localStorage.getItem(k)){var l=${JSON.stringify(
@@ -570,52 +619,86 @@ export default function App() {
       <SafeAreaView style={[s.fill, { backgroundColor: C.card }]} edges={['top']}>
         <StatusBar style="dark" />
 
-        {/* Сайт — всегда в памяти, чтобы не перезагружать при смене вкладок */}
+        {/* Карта — загружается один раз и остаётся в памяти; страницы открываются поверх неё */}
         <View style={[s.fill, tab !== 'site' && s.hidden]}>
           {online ? (
-            <WV
-              key={`${country.key}-${webKey}`}
-              ref={web}
-              source={{ uri: startUrl }}
-              style={s.fill}
-              applicationNameForUserAgent={APP_UA}
-              injectedJavaScriptBeforeContentLoaded={BEFORE}
-              injectedJavaScript={INJECT}
-              onMessage={onMessage}
-              onShouldStartLoadWithRequest={onShouldStart}
-              onNavigationStateChange={onNav}
-              onLoadStart={() => {
-                setLoading(true);
-                showCover();
-              }}
-              onLoadEnd={onLoadEnd}
-              geolocationEnabled
-              javaScriptEnabled
-              domStorageEnabled
-              sharedCookiesEnabled
-              thirdPartyCookiesEnabled
-              allowsBackForwardNavigationGestures
-              pullToRefreshEnabled
-              setSupportMultipleWindows={false}
-              allowsInlineMediaPlayback
-              mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
-              mediaPlaybackRequiresUserAction
-              allowFileAccess
-              originWhitelist={['https://*', 'http://*', 'tel:*', 'mailto:*', 'whatsapp:*']}
-              onFileDownload={({ nativeEvent }: any) => Linking.openURL(nativeEvent.downloadUrl).catch(() => {})}
-              renderError={() => <Offline T={T} onRetry={() => web.current?.reload()} />}
-            />
+            <View style={s.fill}>
+              <WV
+                key={`map-${country.key}-${webKey}`}
+                ref={mapWeb}
+                source={{ uri: startUrl }}
+                style={s.fill}
+                applicationNameForUserAgent={APP_UA}
+                injectedJavaScriptBeforeContentLoaded={BEFORE}
+                injectedJavaScript={INJECT}
+                geolocationEnabled
+                javaScriptEnabled
+                domStorageEnabled
+                sharedCookiesEnabled
+                thirdPartyCookiesEnabled
+                setSupportMultipleWindows={false}
+                allowsInlineMediaPlayback
+                mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
+                mediaPlaybackRequiresUserAction
+                allowFileAccess
+                originWhitelist={['https://*', 'http://*', 'tel:*', 'mailto:*', 'whatsapp:*']}
+                onFileDownload={({ nativeEvent }: any) => Linking.openURL(nativeEvent.downloadUrl).catch(() => {})}
+                onMessage={(e: any) => onMessage(e, false)}
+                onShouldStartLoadWithRequest={onShouldStartMap}
+                onLoadEnd={onMapLoadEnd}
+                pullToRefreshEnabled
+                renderError={() => <Offline T={T} onRetry={() => mapWeb.current?.reload()} />}
+              />
+              <Animated.View pointerEvents="none" style={[s.cover, { opacity: mapCover }]}>
+                <ActivityIndicator color={C.ink} />
+              </Animated.View>
+
+              {pageOpen && !!pageUrl && (
+                <View style={[s.fill, s.layer]}>
+                  <WV
+                    key={`page-${country.key}-${webKey}`}
+                    ref={web}
+                    source={{ uri: pageUrl }}
+                    style={s.fill}
+                    applicationNameForUserAgent={APP_UA}
+                    injectedJavaScriptBeforeContentLoaded={BEFORE}
+                    injectedJavaScript={INJECT}
+                    geolocationEnabled
+                    javaScriptEnabled
+                    domStorageEnabled
+                    sharedCookiesEnabled
+                    thirdPartyCookiesEnabled
+                    setSupportMultipleWindows={false}
+                    allowsInlineMediaPlayback
+                    mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
+                    mediaPlaybackRequiresUserAction
+                    allowFileAccess
+                    originWhitelist={['https://*', 'http://*', 'tel:*', 'mailto:*', 'whatsapp:*']}
+                    onFileDownload={({ nativeEvent }: any) => Linking.openURL(nativeEvent.downloadUrl).catch(() => {})}
+                    onMessage={(e: any) => onMessage(e, true)}
+                    onShouldStartLoadWithRequest={onShouldStart}
+                    onNavigationStateChange={onNav}
+                    onLoadStart={() => {
+                      setLoading(true);
+                      showCover();
+                    }}
+                    onLoadEnd={onLoadEnd}
+                    allowsBackForwardNavigationGestures
+                    pullToRefreshEnabled
+                    renderError={() => <Offline T={T} onRetry={() => web.current?.reload()} />}
+                  />
+                  <Animated.View pointerEvents="none" style={[s.cover, { opacity: cover }]}>
+                    <ActivityIndicator color={C.ink} />
+                  </Animated.View>
+                </View>
+              )}
+            </View>
           ) : (
             <Offline T={T} onRetry={() => NetInfo.refresh()} />
           )}
-          {online && (
-            <Animated.View pointerEvents="none" style={[s.cover, { opacity: cover }]}>
-              <ActivityIndicator color={C.ink} />
-            </Animated.View>
-          )}
           {showBack && (
             <Pressable
-              onPress={() => web.current?.goBack()}
+              onPress={() => (canBack ? web.current?.goBack() : closePage())}
               style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.85 }]}
               hitSlop={8}
             >
@@ -805,8 +888,8 @@ export default function App() {
             icon={active === 'add' ? 'add-circle' : 'add-circle-outline'}
             active={active === 'add'}
             onPress={() => {
-              setTab('site');
-              if (!onOwner) setStartUrl(country.site + `/owner/#o${Date.now()}`);
+              if (!onOwner) openPage(country.site + '/owner/');
+              else setTab('site');
             }}
           />
           <Tab
@@ -854,6 +937,7 @@ const s = StyleSheet.create({
   fill: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
   hidden: { position: 'absolute', width: 0, height: 0, opacity: 0 },
+  layer: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: C.bg },
   cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   loader: {
     position: 'absolute', top: 12, alignSelf: 'center', backgroundColor: '#fff', borderRadius: 20,
