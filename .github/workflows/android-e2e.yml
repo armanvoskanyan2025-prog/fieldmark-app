@@ -40,7 +40,7 @@ jobs:
             adb install -r app.apk
             adb shell settings put system time_12_24 24 || true
             mkdir -p shots maestro-out
-            cd shots && (maestro test ../.maestro/app-smoke.yaml --test-output-dir ../maestro-out --format junit --output ../maestro-out/report.xml > ../maestro-out/log.txt 2>&1 || echo "TEST FAILED" >> ../maestro-out/log.txt); cd ..; adb exec-out screencap -p > shots/zz_final.png || true
+            cd shots && (maestro test ../.maestro/app-smoke.yaml --test-output-dir ../maestro-out --format junit --output ../maestro-out/report.xml > ../maestro-out/log.txt 2>&1 || echo "TEST FAILED" >> ../maestro-out/log.txt); cd ..; adb exec-out screencap -p > shots/zz_final.png || true; adb shell uiautomator dump /sdcard/u.xml || true; adb pull /sdcard/u.xml maestro-out/ui.xml || true
 
       - name: Report result as annotation
         if: always()
@@ -49,6 +49,11 @@ jobs:
           L=$(grep -vE '^\s*$' maestro-out/log.txt | tail -45 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::notice title=shots::$S"
           echo "::notice title=maestro::$L"
+          F=$(grep -o '<failure[^>]*>[^<]*' maestro-out/report.xml 2>/dev/null | head -c 1500 | sed 's/%/%25/g' | tr '\n' ' ')
+          echo "::notice title=failure::$F"
+          U=$(grep -oE '(text|content-desc)="[^"]+"' maestro-out/ui.xml 2>/dev/null | sort -u | head -60 | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::notice title=screen::$U"
+          D=$(find maestro-out ~/.maestro/tests -name 'commands*.json' | head -1); [ -n "$D" ] && python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print('%0A'.join((str(c.get('metadata',{}).get('status'))+' '+json.dumps(c.get('command'))[:120]).replace('%','%25') for c in d))" "$D" > cmds.txt && echo "::notice title=commands::$(cat cmds.txt)"
 
       - uses: actions/upload-artifact@v4
         if: always()
