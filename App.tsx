@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Alert,
+  Animated,
   BackHandler,
   FlatList,
   Image,
@@ -237,6 +238,20 @@ export default function App() {
   const [pending, setPending] = useState<Record<string, string[]>>({});
   const [online, setOnline] = useState(true);
   const [loading, setLoading] = useState(true);
+  /* плавная смена страниц: шторка поверх сайта, пока новая страница грузится и рисуется */
+  const cover = useRef(new Animated.Value(1)).current;
+  const coverTimer = useRef<any>(null);
+  const showCover = () => {
+    clearTimeout(coverTimer.current);
+    Animated.timing(cover, { toValue: 1, duration: 120, useNativeDriver: true }).start();
+  };
+  const hideCover = () => {
+    clearTimeout(coverTimer.current);
+    coverTimer.current = setTimeout(
+      () => Animated.timing(cover, { toValue: 0, duration: 280, useNativeDriver: true }).start(),
+      350
+    );
+  };
   const [canBack, setCanBack] = useState(false);
   const [page, setPage] = useState<{ url: string; title: string; ownBack?: boolean }>({ url: '', title: '' });
   const [startUrl, setStartUrl] = useState<string>('');
@@ -410,6 +425,7 @@ export default function App() {
   /* применить отложенные удаления избранного после загрузки страницы */
   const onLoadEnd = () => {
     setLoading(false);
+    hideCover();
     if (!country) return;
     const drop = pending[country.host];
     if (drop && drop.length) {
@@ -568,7 +584,10 @@ export default function App() {
               onMessage={onMessage}
               onShouldStartLoadWithRequest={onShouldStart}
               onNavigationStateChange={onNav}
-              onLoadStart={() => setLoading(true)}
+              onLoadStart={() => {
+                setLoading(true);
+                showCover();
+              }}
               onLoadEnd={onLoadEnd}
               geolocationEnabled
               javaScriptEnabled
@@ -589,10 +608,10 @@ export default function App() {
           ) : (
             <Offline T={T} onRetry={() => NetInfo.refresh()} />
           )}
-          {loading && online && (
-            <View style={s.loader} pointerEvents="none">
+          {online && (
+            <Animated.View pointerEvents="none" style={[s.cover, { opacity: cover }]}>
               <ActivityIndicator color={C.ink} />
-            </View>
+            </Animated.View>
           )}
           {showBack && (
             <Pressable
@@ -835,6 +854,7 @@ const s = StyleSheet.create({
   fill: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
   hidden: { position: 'absolute', width: 0, height: 0, opacity: 0 },
+  cover: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center' },
   loader: {
     position: 'absolute', top: 12, alignSelf: 'center', backgroundColor: '#fff', borderRadius: 20,
     padding: 8, borderWidth: 1, borderColor: C.line,
