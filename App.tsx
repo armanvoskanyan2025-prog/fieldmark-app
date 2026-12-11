@@ -560,6 +560,7 @@ export default function App() {
               pullToRefreshEnabled
               setSupportMultipleWindows={false}
               allowsInlineMediaPlayback
+              mediaCapturePermissionGrantType="grantIfSameHostElsePrompt"
               mediaPlaybackRequiresUserAction
               allowFileAccess
               originWhitelist={['https://*', 'http://*', 'tel:*', 'mailto:*', 'whatsapp:*']}
@@ -749,8 +750,8 @@ export default function App() {
             icon={active === 'home' ? 'map' : 'map-outline'}
             active={active === 'home'}
             onPress={() => {
-              if (tab === 'site' && active === 'home') setStartUrl(country.site + `#h${Date.now()}`);
-              else if (active === 'add') setStartUrl(country.site + `#h${Date.now()}`);
+              /* «Объекты» всегда ведёт на карту, с любой вкладки и любой страницы */
+              if (!(tab === 'site' && isHome(page.url))) setStartUrl(country.site + `/#h${Date.now()}`);
               setTab('site');
             }}
           />

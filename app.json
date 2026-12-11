@@ -23,7 +23,9 @@
           "tg",
           "viber",
           "comgooglemaps"
-        ]
+        ],
+        "NSMicrophoneUsageDescription": "Микрофон нужен для голосового AI-подбора квартиры. Microphone is used for voice search.",
+        "NSSpeechRecognitionUsageDescription": "Распознавание речи нужно для голосового AI-подбора. Speech recognition is used for voice search."
       },
       "associatedDomains": []
     },
@@ -39,10 +41,11 @@
       "permissions": [
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
-        "POST_NOTIFICATIONS"
+        "POST_NOTIFICATIONS",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS"
       ],
       "blockedPermissions": [
-        "android.permission.RECORD_AUDIO",
         "android.permission.ACCESS_BACKGROUND_LOCATION"
       ],
       "predictiveBackGestureEnabled": false
