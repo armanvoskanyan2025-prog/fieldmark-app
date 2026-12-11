@@ -29,6 +29,9 @@ name: Fieldmark smoke test and store screenshots
 
 # Projects -> property page -> save to favorites
 - tapOn: "More"
+- extendedWaitUntil:
+    visible: "My account"
+    timeout: 20000
 - tapOn: "Projects"
 - scrollUntilVisible:
     element: "Sunday Towers"

@@ -45,7 +45,7 @@ jobs:
       - name: Report result as annotation
         if: always()
         run: |
-          S=$(ls shots | tr '\n' ' ')
+          S=$(ls shots .maestro | tr '\n' ' ')
           L=$(grep -vE '^\s*$' maestro-out/log.txt | tail -45 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
           echo "::notice title=shots::$S"
           echo "::notice title=maestro::$L"
@@ -61,5 +61,6 @@ jobs:
           name: android-e2e-result
           path: |
             shots
+            .maestro/*.png
             maestro-out
             ~/.maestro/tests
