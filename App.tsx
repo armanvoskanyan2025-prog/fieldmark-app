@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -8,6 +8,7 @@ import {
   Linking,
   Platform,
   Pressable,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -21,18 +22,20 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import * as Haptics from 'expo-haptics';
 import Constants from 'expo-constants';
+import { Ionicons } from '@expo/vector-icons';
 
-/* ---------- Настройки стран ---------- */
+/* ---------- Страны ---------- */
 type CountryKey = 'am' | 'ge';
+type Lang = 'ru' | 'en' | 'hy' | 'ka';
 type Country = {
   key: CountryKey;
   site: string;
   host: string;
-  phone: string; // офис: звонок
-  whatsapp: string; // офис: WhatsApp (только цифры)
+  phone: string;
+  whatsapp: string;
   flag: string;
-  title: { ru: string; en: string };
-  city: string;
+  langs: Lang[]; // языки сайта страны
+  local: Lang; // местный язык
 };
 const COUNTRIES: Record<CountryKey, Country> = {
   am: {
@@ -42,8 +45,8 @@ const COUNTRIES: Record<CountryKey, Country> = {
     phone: '+37477558902',
     whatsapp: '37477558902',
     flag: '🇦🇲',
-    title: { ru: 'Армения', en: 'Armenia' },
-    city: 'Ереван',
+    langs: ['hy', 'ru', 'en'],
+    local: 'hy',
   },
   ge: {
     key: 'ge',
@@ -52,31 +55,74 @@ const COUNTRIES: Record<CountryKey, Country> = {
     phone: '+995596119135',
     whatsapp: '995596119135',
     flag: '🇬🇪',
-    title: { ru: 'Грузия', en: 'Georgia' },
-    city: 'Тбилиси',
+    langs: ['ka', 'ru', 'en'],
+    local: 'ka',
   },
 };
+/* на fieldmark.ge грузинский хранится на сайте под кодом 'hy' */
+const siteCode = (c: Country, l: Lang) => (c.key === 'ge' && l === 'ka' ? 'hy' : l);
+const LANG_NAME: Record<Lang, string> = { hy: 'Հայերեն', ka: 'ქართული', ru: 'Русский', en: 'English' };
 
+/* ---------- Тексты интерфейса ---------- */
+const TXT = {
+  ru: {
+    home: 'Объекты', favs: 'Избранное', add: 'Разместить', more: 'Ещё', back: 'Назад',
+    favsEmpty: 'Здесь будут сохранённые объекты. Откройте объект и нажмите «В избранное».',
+    remove: 'Убрать', removeQ: 'Убрать из избранного?', cancel: 'Отмена',
+    contact: 'Связаться с офисом', call: 'Позвонить', wa: 'Написать в WhatsApp',
+    country: 'Страна', language: 'Язык', shareApp: 'Поделиться Филдмарк', rules: 'Правила и конфиденциальность',
+    am: 'Армения', ge: 'Грузия', city_am: 'Ереван', city_ge: 'Тбилиси',
+    offline: 'Нет соединения', offlineHint: 'Проверьте интернет. Избранное доступно и без сети.', retry: 'Повторить',
+    waHello: 'Здравствуйте! Пишу из приложения Филдмарк.', version: 'версия',
+  },
+  en: {
+    home: 'Properties', favs: 'Favorites', add: 'List', more: 'More', back: 'Back',
+    favsEmpty: 'Saved properties will appear here. Open a property and tap “Save”.',
+    remove: 'Remove', removeQ: 'Remove from favorites?', cancel: 'Cancel',
+    contact: 'Contact the office', call: 'Call', wa: 'Message on WhatsApp',
+    country: 'Country', language: 'Language', shareApp: 'Share Fieldmark', rules: 'Rules & privacy',
+    am: 'Armenia', ge: 'Georgia', city_am: 'Yerevan', city_ge: 'Tbilisi',
+    offline: 'No connection', offlineHint: 'Check your internet. Favorites work offline.', retry: 'Try again',
+    waHello: 'Hello! I am writing from the Fieldmark app.', version: 'version',
+  },
+  hy: {
+    home: 'Գույքեր', favs: 'Ընտրյալներ', add: 'Տեղադրել', more: 'Ավելին', back: 'Հետ',
+    favsEmpty: 'Այստեղ կլինեն պահված գույքերը։ Բացեք գույքը և սեղմեք «Պահել»։',
+    remove: 'Հեռացնել', removeQ: 'Հեռացնե՞լ ընտրյալներից', cancel: 'Չեղարկել',
+    contact: 'Կապ գրասենյակի հետ', call: 'Զանգահարել', wa: 'Գրել WhatsApp-ով',
+    country: 'Երկիր', language: 'Լեզու', shareApp: 'Կիսվել Ֆիլդմարկով', rules: 'Կանոններ և գաղտնիություն',
+    am: 'Հայաստան', ge: 'Վրաստան', city_am: 'Երևան', city_ge: 'Թբիլիսի',
+    offline: 'Կապ չկա', offlineHint: 'Ստուգեք ինտերնետը։ Ընտրյալները հասանելի են առանց ցանցի։', retry: 'Կրկնել',
+    waHello: 'Բարև Ձեզ։ Գրում եմ Ֆիլդմարկ հավելվածից։', version: 'տարբերակ',
+  },
+  ka: {
+    home: 'ობიექტები', favs: 'რჩეულები', add: 'განთავსება', more: 'მეტი', back: 'უკან',
+    favsEmpty: 'აქ იქნება შენახული ობიექტები. გახსენით ობიექტი და დააჭირეთ „შენახვა“.',
+    remove: 'წაშლა', removeQ: 'წავშალოთ რჩეულებიდან?', cancel: 'გაუქმება',
+    contact: 'ოფისთან დაკავშირება', call: 'დარეკვა', wa: 'მიწერა WhatsApp-ში',
+    country: 'ქვეყანა', language: 'ენა', shareApp: 'ფილდმარკის გაზიარება', rules: 'წესები და კონფიდენციალურობა',
+    am: 'სომხეთი', ge: 'საქართველო', city_am: 'ერევანი', city_ge: 'თბილისი',
+    offline: 'კავშირი არ არის', offlineHint: 'შეამოწმეთ ინტერნეტი. რჩეულები ხელმისაწვდომია ქსელის გარეშე.', retry: 'თავიდან',
+    waHello: 'გამარჯობა! გწერთ ფილდმარკის აპლიკაციიდან.', version: 'ვერსია',
+  },
+};
+type Dict = typeof TXT.ru;
+
+/* ---------- Хранилище ---------- */
 const K_COUNTRY = 'fm.country';
-const K_FAVS = 'fm.favs';
+const K_LANG = 'fm.lang';
+const K_FAVS = 'fm.favs2'; // { [host]: Fav[] }
+const K_PENDING = 'fm.favs.pending'; // { [host]: url[] } — удалить на сайте при следующем открытии
 const K_PUSH_SENT = 'fm.push.sent';
-// типы react-native-webview пока не совпадают с React 19.3 — компонент рабочий
-const WV: any = WebView;
+const WV: any = WebView; // типы react-native-webview пока не совпадают с React 19.3 — компонент рабочий
 const APP_UA = `FieldmarkApp/${Constants.expoConfig?.version ?? '1.0.0'}`;
 
 const C = {
-  ink: '#17171A',
-  bg: '#F5F5F3',
-  card: '#FFFFFF',
-  line: '#E6E6EA',
-  blue: '#2B5BE8',
-  green: '#2F5D45',
-  call: '#1E9E5A',
-  gold: '#E0B04B',
-  mute: '#6B6B73',
+  ink: '#17171A', bg: '#F5F5F3', card: '#FFFFFF', line: '#E6E6EA',
+  blue: '#2B5BE8', green: '#2F5D45', call: '#1E9E5A', gold: '#E0B04B', mute: '#6B6B73',
 };
 
-type Fav = { url: string; title: string; added: number };
+type Fav = { u: string; t?: string; p?: string; i?: string; a?: string; c?: string; ts?: number };
 
 /* ---------- Уведомления ---------- */
 Notifications.setNotificationHandler({
@@ -103,7 +149,7 @@ async function registerPush(country: Country) {
     if (status !== 'granted') return;
     const projectId =
       (Constants.expoConfig?.extra as any)?.eas?.projectId ?? (Constants as any).easConfig?.projectId;
-    if (!projectId) return; // появится после первой облачной сборки
+    if (!projectId) return;
     const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
     const sentKey = `${K_PUSH_SENT}.${country.key}`;
     if ((await AsyncStorage.getItem(sentKey)) === token) return;
@@ -119,17 +165,34 @@ async function registerPush(country: Country) {
 }
 
 /* ---------- Вспомогательное ---------- */
-const isObjectPage = (url: string) => /\/p\/[a-z]{2}\/[^/?#]+/.test(url);
-const sameSite = (url: string, c: Country) => {
+const hostOf = (url: string) => {
   try {
-    const h = new URL(url).hostname.replace(/^www\./, '');
-    return h === c.host || h.endsWith('.' + c.host);
+    return new URL(url).hostname.replace(/^www\./, '');
   } catch {
-    return false;
+    return '';
   }
 };
+const sameSite = (url: string, c: Country) => {
+  const h = hostOf(url);
+  return h === c.host || h.endsWith('.' + c.host);
+};
+const pathOf = (url: string) => {
+  try {
+    return new URL(url).pathname;
+  } catch {
+    return '/';
+  }
+};
+/* у страниц /p/... на сайте уже есть свои кнопки «Карта» и «Назад» */
+const hasOwnBack = (url: string) => /^\/p\/[a-z]{2}\//.test(pathOf(url));
+const isHome = (url: string) => {
+  const p = pathOf(url);
+  return p === '/' || p === '' || p === '/index.html';
+};
+const countryByHost = (h: string): Country | null =>
+  (Object.values(COUNTRIES) as Country[]).find((c) => h === c.host || h.endsWith('.' + c.host)) || null;
 
-/* JS, который выполняется на сайте: сообщает заголовок страницы */
+/* JS на сайте: сообщает заголовок/адрес страницы (fm-app-ui.js на сайте шлёт избранное, язык и «поделиться») */
 const INJECT = `
 (function(){
   function send(){ try{ window.ReactNativeWebView.postMessage(JSON.stringify({t:'page',title:document.title||'',url:location.href})); }catch(e){} }
@@ -144,31 +207,43 @@ true;`;
 export default function App() {
   const [ready, setReady] = useState(false);
   const [country, setCountry] = useState<Country | null>(null);
-  const [tab, setTab] = useState<'site' | 'favs' | 'contact'>('site');
-  const [favs, setFavs] = useState<Fav[]>([]);
+  const [lang, setLang] = useState<Lang>('ru');
+  const [pickCountry, setPickCountry] = useState<CountryKey | null>(null);
+  const [tab, setTab] = useState<'site' | 'favs' | 'more'>('site');
+  const [favs, setFavs] = useState<Record<string, Fav[]>>({});
+  const [pending, setPending] = useState<Record<string, string[]>>({});
   const [online, setOnline] = useState(true);
   const [loading, setLoading] = useState(true);
   const [canBack, setCanBack] = useState(false);
   const [page, setPage] = useState<{ url: string; title: string }>({ url: '', title: '' });
   const [startUrl, setStartUrl] = useState<string>('');
+  const [webKey, setWebKey] = useState(0);
   const web = useRef<WebView>(null);
+  const firstLangRef = useRef<string>(''); // язык сайта, выбранный на первом экране
+
+  const T: Dict = TXT[lang] || TXT.ru;
 
   /* загрузка сохранённого */
   useEffect(() => {
     (async () => {
-      const k = (await AsyncStorage.getItem(K_COUNTRY)) as CountryKey | null;
-      const f = await AsyncStorage.getItem(K_FAVS);
+      const [k, l, f, pd] = await Promise.all([
+        AsyncStorage.getItem(K_COUNTRY),
+        AsyncStorage.getItem(K_LANG),
+        AsyncStorage.getItem(K_FAVS),
+        AsyncStorage.getItem(K_PENDING),
+      ]);
+      if (l && (TXT as any)[l]) setLang(l as Lang);
       if (f) setFavs(JSON.parse(f));
-      if (k && COUNTRIES[k]) {
-        setCountry(COUNTRIES[k]);
-        setStartUrl(COUNTRIES[k].site);
+      if (pd) setPending(JSON.parse(pd));
+      if (k && COUNTRIES[k as CountryKey]) {
+        setCountry(COUNTRIES[k as CountryKey]);
+        setStartUrl(COUNTRIES[k as CountryKey].site);
       }
       setReady(true);
     })();
     return NetInfo.addEventListener((s) => setOnline(s.isConnected !== false));
   }, []);
 
-  /* пуш-уведомления после выбора страны */
   useEffect(() => {
     if (country) registerPush(country);
   }, [country]);
@@ -177,13 +252,11 @@ export default function App() {
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener((r) => {
       const url = (r.notification.request.content.data as any)?.url;
-      if (typeof url === 'string' && url.startsWith('https://')) {
-        setTab('site');
-        setStartUrl(url + (url.includes('#') ? '' : `#t${Date.now()}`));
-      }
+      if (typeof url === 'string' && url.startsWith('https://')) openUrl(url);
     });
     return () => sub.remove();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [country]);
 
   /* кнопка «Назад» на Android */
   useEffect(() => {
@@ -201,26 +274,129 @@ export default function App() {
     return () => h.remove();
   }, [canBack, tab]);
 
-  const chooseCountry = async (k: CountryKey) => {
+  const saveFavs = async (next: Record<string, Fav[]>) => {
+    setFavs(next);
+    await AsyncStorage.setItem(K_FAVS, JSON.stringify(next));
+  };
+  const savePending = async (next: Record<string, string[]>) => {
+    setPending(next);
+    await AsyncStorage.setItem(K_PENDING, JSON.stringify(next));
+  };
+
+  const allFavs = useMemo(
+    () =>
+      Object.values(favs)
+        .flat()
+        .sort((a, b) => (b.ts || 0) - (a.ts || 0)),
+    [favs]
+  );
+
+  /* первый экран: страна, затем язык */
+  const finishPick = async (k: CountryKey, l: Lang) => {
+    const c = COUNTRIES[k];
+    firstLangRef.current = siteCode(c, l);
+    await AsyncStorage.multiSet([
+      [K_COUNTRY, k],
+      [K_LANG, l],
+    ]);
+    setLang(l);
+    setCountry(c);
+    setStartUrl(c.site);
+    setWebKey((x) => x + 1);
+    setTab('site');
+    setPickCountry(null);
+  };
+
+  const switchCountry = async (k: CountryKey, url?: string) => {
+    const c = COUNTRIES[k];
     await AsyncStorage.setItem(K_COUNTRY, k);
-    setCountry(COUNTRIES[k]);
-    setStartUrl(COUNTRIES[k].site);
+    /* язык: если текущий есть на сайте страны — оставляем, иначе местный ↔ местный */
+    let l = lang;
+    if (!c.langs.includes(l)) l = c.local;
+    firstLangRef.current = siteCode(c, l);
+    setLang(l);
+    await AsyncStorage.setItem(K_LANG, l);
+    setCountry(c);
+    setStartUrl(url || c.site);
+    setWebKey((x) => x + 1);
     setTab('site');
   };
 
-  const saveFavs = async (list: Fav[]) => {
-    setFavs(list);
-    await AsyncStorage.setItem(K_FAVS, JSON.stringify(list));
+  const changeLang = async (l: Lang) => {
+    if (!country) return;
+    setLang(l);
+    await AsyncStorage.setItem(K_LANG, l);
+    const code = siteCode(country, l);
+    web.current?.injectJavaScript(
+      `try{localStorage.setItem('fm-site-lang',${JSON.stringify(code)});}catch(e){} location.reload(); true;`
+    );
+    setTab('site');
   };
-  const isFav = favs.some((f) => f.url === page.url);
-  const toggleFav = async () => {
-    Haptics.selectionAsync().catch(() => {});
-    if (isFav) await saveFavs(favs.filter((f) => f.url !== page.url));
-    else
-      await saveFavs([
-        { url: page.url, title: (page.title || 'Объект').replace(/\s*[|–—-]\s*Fieldmark.*$/i, ''), added: Date.now() },
-        ...favs,
-      ]);
+
+  const openUrl = (url: string) => {
+    const c = countryByHost(hostOf(url));
+    if (c && country && c.key !== country.key) {
+      switchCountry(c.key, url);
+      return;
+    }
+    setTab('site');
+    setStartUrl(url + (url.includes('#') ? '' : `#a${Date.now()}`));
+  };
+
+  const removeFav = async (f: Fav) => {
+    const h = hostOf(f.u);
+    const next = { ...favs, [h]: (favs[h] || []).filter((x) => x.u !== f.u) };
+    await saveFavs(next);
+    if (country && h === country.host && tab !== 'favs') {
+      web.current?.injectJavaScript(`window.fmFavRemove && window.fmFavRemove(${JSON.stringify(f.u)}); true;`);
+    } else if (country && h === country.host) {
+      web.current?.injectJavaScript(`window.fmFavRemove && window.fmFavRemove(${JSON.stringify(f.u)}); true;`);
+    } else {
+      await savePending({ ...pending, [h]: [...(pending[h] || []), f.u] });
+    }
+  };
+
+  /* сообщения с сайта */
+  const onMessage = (e: any) => {
+    let m: any;
+    try {
+      m = JSON.parse(e.nativeEvent.data);
+    } catch {
+      return;
+    }
+    if (!m || !m.t) return;
+    if (m.t === 'page') setPage({ url: m.url, title: m.title });
+    else if (m.t === 'favs' && Array.isArray(m.list) && country) {
+      const h = country.host;
+      const drop = pending[h] || [];
+      const list: Fav[] = m.list.filter((f: Fav) => f && f.u && !drop.includes(f.u));
+      saveFavs({ ...favs, [h]: list });
+    } else if (m.t === 'lang' && (TXT as any)[m.l]) {
+      if (m.l !== lang) {
+        setLang(m.l);
+        AsyncStorage.setItem(K_LANG, m.l);
+      }
+    } else if (m.t === 'share' && m.url) {
+      Share.share(
+        Platform.OS === 'ios' ? { url: m.url, message: m.title || '' } : { message: `${m.title || ''}\n${m.url}`.trim() }
+      ).catch(() => {});
+    } else if (m.t === 'openFavs') setTab('favs');
+    else if (m.t === 'haptic') Haptics.selectionAsync().catch(() => {});
+  };
+
+  /* применить отложенные удаления избранного после загрузки страницы */
+  const onLoadEnd = () => {
+    setLoading(false);
+    if (!country) return;
+    const drop = pending[country.host];
+    if (drop && drop.length) {
+      web.current?.injectJavaScript(
+        `(function(){var a=${JSON.stringify(drop)};a.forEach(function(u){window.fmFavRemove&&window.fmFavRemove(u)});})(); true;`
+      );
+      const next = { ...pending };
+      delete next[country.host];
+      savePending(next);
+    }
   };
 
   /* куда можно уходить внутри приложения, что открывать снаружи */
@@ -234,11 +410,16 @@ export default function App() {
         return false;
       }
       if (sameSite(u, country)) return true;
-      // карты и мессенджеры — в их приложения; всё остальное — в браузер
+      const other = countryByHost(hostOf(u));
+      if (other) {
+        switchCountry(other.key, u);
+        return false;
+      }
       Linking.openURL(u).catch(() => {});
       return false;
     },
-    [country]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [country, lang]
   );
 
   const onNav = (n: WebViewNavigation) => {
@@ -255,27 +436,58 @@ export default function App() {
     );
   }
 
+  /* первый запуск: страна → язык */
   if (!country) {
+    const pc = pickCountry ? COUNTRIES[pickCountry] : null;
     return (
       <SafeAreaProvider>
         <SafeAreaView style={[s.fill, { backgroundColor: '#000' }]}>
           <StatusBar style="light" />
           <View style={s.pickWrap}>
             <Image source={require('./assets/logo-white.png')} style={s.pickLogo} resizeMode="contain" />
-            <Text style={s.pickHint}>Выберите страну · Choose country</Text>
-            {(['am', 'ge'] as CountryKey[]).map((k) => (
-              <Pressable key={k} onPress={() => chooseCountry(k)} style={({ pressed }) => [s.pickBtn, pressed && { opacity: 0.8 }]}>
-                <Text style={s.pickFlag}>{COUNTRIES[k].flag}</Text>
-                <View style={{ flex: 1 }}>
-                  <Text style={s.pickTitle}>{COUNTRIES[k].title.ru}</Text>
-                  <Text style={s.pickSub}>
-                    {COUNTRIES[k].title.en} · {COUNTRIES[k].host}
-                  </Text>
-                </View>
-                <Text style={s.pickArrow}>›</Text>
-              </Pressable>
-            ))}
-            <Text style={s.pickFoot}>Страну можно сменить в любой момент</Text>
+            {!pc ? (
+              <>
+                <Text style={s.pickHint}>Выберите страну · Choose country</Text>
+                {(['am', 'ge'] as CountryKey[]).map((k) => (
+                  <Pressable
+                    key={k}
+                    onPress={() => setPickCountry(k)}
+                    style={({ pressed }) => [s.pickBtn, pressed && { opacity: 0.8 }]}
+                  >
+                    <Text style={s.pickFlag}>{COUNTRIES[k].flag}</Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.pickTitle}>{k === 'am' ? 'Հայաստան · Армения' : 'საქართველო · Грузия'}</Text>
+                      <Text style={s.pickSub}>
+                        {k === 'am' ? 'Armenia' : 'Georgia'} · {COUNTRIES[k].host}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={22} color="#fff" />
+                  </Pressable>
+                ))}
+              </>
+            ) : (
+              <>
+                <Text style={s.pickHint}>
+                  {pc.flag} Язык · Language · {pc.key === 'am' ? 'Լեզու' : 'ენა'}
+                </Text>
+                {pc.langs.map((l) => (
+                  <Pressable
+                    key={l}
+                    onPress={() => finishPick(pc.key, l)}
+                    style={({ pressed }) => [s.pickBtn, pressed && { opacity: 0.8 }]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={s.pickTitle}>{LANG_NAME[l]}</Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={22} color="#fff" />
+                  </Pressable>
+                ))}
+                <Pressable onPress={() => setPickCountry(null)} style={{ alignSelf: 'center', padding: 12 }}>
+                  <Text style={s.pickFoot}>‹ {pc.key === 'am' ? 'Back · Назад' : 'Back · Назад'}</Text>
+                </Pressable>
+              </>
+            )}
+            <Text style={s.pickFoot}>Страну и язык можно сменить в любой момент</Text>
           </View>
         </SafeAreaView>
       </SafeAreaProvider>
@@ -284,7 +496,17 @@ export default function App() {
 
   const call = () => Linking.openURL(`tel:${country.phone}`).catch(() => {});
   const wa = () =>
-    Linking.openURL(`https://wa.me/${country.whatsapp}?text=${encodeURIComponent('Здравствуйте! Пишу из приложения Fieldmark.')}`).catch(() => {});
+    Linking.openURL(`https://wa.me/${country.whatsapp}?text=${encodeURIComponent(T.waHello)}`).catch(() => {});
+
+  const onOwner = /\/owner/.test(pathOf(page.url));
+  const active: 'home' | 'favs' | 'add' | 'more' =
+    tab === 'favs' ? 'favs' : tab === 'more' ? 'more' : onOwner ? 'add' : 'home';
+  const showBack = tab === 'site' && canBack && !!page.url && !isHome(page.url) && !hasOwnBack(page.url);
+
+  /* скрипт до загрузки: язык, выбранный в приложении, — один раз для каждого сайта */
+  const BEFORE = `(function(){try{var k='fm-app-lang-set';if(!localStorage.getItem(k)){var l=${JSON.stringify(
+    firstLangRef.current || siteCode(country, lang)
+  )};localStorage.setItem('fm-site-lang',l);localStorage.setItem(k,'1');}}catch(e){}})();true;`;
 
   return (
     <SafeAreaProvider>
@@ -295,21 +517,18 @@ export default function App() {
         <View style={[s.fill, tab !== 'site' && s.hidden]}>
           {online ? (
             <WV
+              key={`${country.key}-${webKey}`}
               ref={web}
               source={{ uri: startUrl }}
               style={s.fill}
               applicationNameForUserAgent={APP_UA}
+              injectedJavaScriptBeforeContentLoaded={BEFORE}
               injectedJavaScript={INJECT}
-              onMessage={(e: any) => {
-                try {
-                  const m = JSON.parse(e.nativeEvent.data);
-                  if (m.t === 'page') setPage({ url: m.url, title: m.title });
-                } catch {}
-              }}
+              onMessage={onMessage}
               onShouldStartLoadWithRequest={onShouldStart}
               onNavigationStateChange={onNav}
               onLoadStart={() => setLoading(true)}
-              onLoadEnd={() => setLoading(false)}
+              onLoadEnd={onLoadEnd}
               geolocationEnabled
               javaScriptEnabled
               domStorageEnabled
@@ -323,125 +542,215 @@ export default function App() {
               allowFileAccess
               originWhitelist={['https://*', 'http://*', 'tel:*', 'mailto:*', 'whatsapp:*']}
               onFileDownload={({ nativeEvent }: any) => Linking.openURL(nativeEvent.downloadUrl).catch(() => {})}
-              renderError={() => <Offline onRetry={() => web.current?.reload()} />}
+              renderError={() => <Offline T={T} onRetry={() => web.current?.reload()} />}
             />
           ) : (
-            <Offline onRetry={() => NetInfo.refresh()} />
+            <Offline T={T} onRetry={() => NetInfo.refresh()} />
           )}
           {loading && online && (
             <View style={s.loader} pointerEvents="none">
               <ActivityIndicator color={C.ink} />
             </View>
           )}
-          {isObjectPage(page.url) && (
-            <Pressable onPress={toggleFav} style={[s.favFab, isFav && { backgroundColor: C.gold }]}>
-              <Text style={[s.favFabTxt, isFav && { color: C.ink }]}>{isFav ? '★ В избранном' : '☆ В избранное'}</Text>
+          {showBack && (
+            <Pressable
+              onPress={() => web.current?.goBack()}
+              style={({ pressed }) => [s.backBtn, pressed && { opacity: 0.85 }]}
+              hitSlop={8}
+            >
+              <Ionicons name="chevron-back" size={20} color={C.ink} />
+              <Text style={s.backTxt}>{T.back}</Text>
             </Pressable>
           )}
         </View>
 
         {tab === 'favs' && (
           <View style={[s.fill, { backgroundColor: C.bg }]}>
-            <Text style={s.h1}>Избранное</Text>
-            {favs.length === 0 ? (
-              <Text style={s.empty}>
-                Откройте объект и нажмите «☆ В избранное» — он появится здесь.
-              </Text>
+            <Text style={s.h1}>{T.favs}</Text>
+            {allFavs.length === 0 ? (
+              <View style={s.emptyBox}>
+                <Ionicons name="heart-outline" size={42} color={C.mute} />
+                <Text style={[s.empty, { textAlign: 'center', marginTop: 12 }]}>{T.favsEmpty}</Text>
+              </View>
             ) : (
               <FlatList
-                data={favs}
-                keyExtractor={(f) => f.url}
+                data={allFavs}
+                keyExtractor={(f) => f.u}
                 contentContainerStyle={{ padding: 16, gap: 10 }}
-                renderItem={({ item }) => (
-                  <Pressable
-                    style={s.favRow}
-                    onPress={() => {
-                      setStartUrl(item.url + `#f${Date.now()}`);
-                      setTab('site');
-                    }}
-                    onLongPress={() =>
-                      Alert.alert('Убрать из избранного?', item.title, [
-                        { text: 'Отмена', style: 'cancel' },
-                        { text: 'Убрать', style: 'destructive', onPress: () => saveFavs(favs.filter((f) => f.url !== item.url)) },
-                      ])
-                    }
-                  >
-                    <Text style={s.favTitle} numberOfLines={2}>
-                      {item.title}
-                    </Text>
-                    <Text style={s.favSub} numberOfLines={1}>
-                      {item.url.replace(/^https:\/\//, '').replace(/#.*$/, '')}
-                    </Text>
-                  </Pressable>
-                )}
+                renderItem={({ item }) => {
+                  const fc = countryByHost(hostOf(item.u));
+                  return (
+                    <Pressable
+                      style={({ pressed }) => [s.favRow, pressed && { opacity: 0.9 }]}
+                      onPress={() => openUrl(item.u)}
+                      onLongPress={() =>
+                        Alert.alert(T.removeQ, item.t || '', [
+                          { text: T.cancel, style: 'cancel' },
+                          { text: T.remove, style: 'destructive', onPress: () => removeFav(item) },
+                        ])
+                      }
+                    >
+                      {item.i ? (
+                        <Image source={{ uri: item.i }} style={s.favImg} />
+                      ) : (
+                        <View style={[s.favImg, s.center]}>
+                          <Ionicons name="business-outline" size={26} color={C.mute} />
+                        </View>
+                      )}
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={s.favTitle} numberOfLines={1}>
+                          {item.t || item.u}
+                        </Text>
+                        {!!item.a && (
+                          <Text style={s.favSub} numberOfLines={1}>
+                            {item.a}
+                          </Text>
+                        )}
+                        <Text style={s.favPrice} numberOfLines={1}>
+                          {fc ? fc.flag + ' ' : ''}
+                          {item.p || ''}
+                        </Text>
+                      </View>
+                      <Pressable
+                        hitSlop={10}
+                        onPress={() =>
+                          Alert.alert(T.removeQ, item.t || '', [
+                            { text: T.cancel, style: 'cancel' },
+                            { text: T.remove, style: 'destructive', onPress: () => removeFav(item) },
+                          ])
+                        }
+                      >
+                        <Ionicons name="heart" size={24} color={C.gold} />
+                      </Pressable>
+                    </Pressable>
+                  );
+                }}
               />
             )}
           </View>
         )}
 
-        {tab === 'contact' && (
-          <View style={[s.fill, { backgroundColor: C.bg, padding: 20 }]}>
-            <Text style={[s.h1, { paddingHorizontal: 0 }]}>
-              Связаться · {country.flag} {country.city}
-            </Text>
-            <Pressable style={[s.bigBtn, { backgroundColor: C.call }]} onPress={call}>
-              <Text style={s.bigBtnTxt}>📞 Позвонить в офис</Text>
-            </Pressable>
-            <Pressable style={[s.bigBtn, { backgroundColor: C.green }]} onPress={wa}>
-              <Text style={s.bigBtnTxt}>💬 Написать в WhatsApp</Text>
-            </Pressable>
-            <Pressable
-              style={[s.bigBtn, { backgroundColor: C.blue }]}
-              onPress={() => {
-                setStartUrl(country.site + '/owner/');
-                setTab('site');
-              }}
-            >
-              <Text style={s.bigBtnTxt}>＋ Разместить свой объект</Text>
-            </Pressable>
-
-            <View style={s.sep} />
-            <Text style={s.small}>Страна</Text>
-            <View style={{ flexDirection: 'row', gap: 10 }}>
-              {(['am', 'ge'] as CountryKey[]).map((k) => (
-                <Pressable
-                  key={k}
-                  onPress={() => chooseCountry(k)}
-                  style={[s.chip, country.key === k && { backgroundColor: C.ink, borderColor: C.ink }]}
-                >
-                  <Text style={[s.chipTxt, country.key === k && { color: '#fff' }]}>
-                    {COUNTRIES[k].flag} {COUNTRIES[k].title.ru}
+        {tab === 'more' && (
+          <View style={[s.fill, { backgroundColor: C.bg }]}>
+            <FlatList
+              data={[0]}
+              keyExtractor={() => 'more'}
+              contentContainerStyle={{ padding: 20, paddingTop: 8 }}
+              renderItem={() => (
+                <View>
+                  <Text style={[s.h1, { paddingHorizontal: 0 }]}>
+                    {T.contact} · {country.flag} {T[`city_${country.key}` as 'city_am']}
                   </Text>
-                </Pressable>
-              ))}
-            </View>
-            <Pressable onPress={() => Linking.openURL(`${country.site}/legal.html`)} style={{ marginTop: 24 }}>
-              <Text style={s.link}>Правила и конфиденциальность</Text>
-            </Pressable>
-            <Text style={[s.small, { marginTop: 8 }]}>Fieldmark · версия {Constants.expoConfig?.version}</Text>
+                  <Pressable style={[s.bigBtn, { backgroundColor: C.call }]} onPress={call}>
+                    <Ionicons name="call" size={20} color="#fff" />
+                    <Text style={s.bigBtnTxt}>{T.call}</Text>
+                  </Pressable>
+                  <Pressable style={[s.bigBtn, { backgroundColor: C.green }]} onPress={wa}>
+                    <Ionicons name="logo-whatsapp" size={20} color="#fff" />
+                    <Text style={s.bigBtnTxt}>{T.wa}</Text>
+                  </Pressable>
+
+                  <View style={s.sep} />
+                  <Text style={s.small}>{T.country}</Text>
+                  <View style={s.chips}>
+                    {(['am', 'ge'] as CountryKey[]).map((k) => (
+                      <Pressable
+                        key={k}
+                        onPress={() => k !== country.key && switchCountry(k)}
+                        style={[s.chip, country.key === k && s.chipOn]}
+                      >
+                        <Text style={[s.chipTxt, country.key === k && { color: '#fff' }]}>
+                          {COUNTRIES[k].flag} {T[k]}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+
+                  <Text style={[s.small, { marginTop: 18 }]}>{T.language}</Text>
+                  <View style={s.chips}>
+                    {country.langs.map((l) => (
+                      <Pressable key={l} onPress={() => l !== lang && changeLang(l)} style={[s.chip, lang === l && s.chipOn]}>
+                        <Text style={[s.chipTxt, lang === l && { color: '#fff' }]}>{LANG_NAME[l]}</Text>
+                      </Pressable>
+                    ))}
+                  </View>
+
+                  <View style={s.sep} />
+                  <Pressable
+                    style={s.row}
+                    onPress={() =>
+                      Share.share(
+                        Platform.OS === 'ios'
+                          ? { url: country.site, message: 'Fieldmark' }
+                          : { message: `Fieldmark\n${country.site}` }
+                      ).catch(() => {})
+                    }
+                  >
+                    <Ionicons name="share-outline" size={20} color={C.ink} />
+                    <Text style={s.rowTxt}>{T.shareApp}</Text>
+                    <Ionicons name="chevron-forward" size={18} color={C.mute} />
+                  </Pressable>
+                  <Pressable style={s.row} onPress={() => openUrl(`${country.site}/legal.html`)}>
+                    <Ionicons name="document-text-outline" size={20} color={C.ink} />
+                    <Text style={s.rowTxt}>{T.rules}</Text>
+                    <Ionicons name="chevron-forward" size={18} color={C.mute} />
+                  </Pressable>
+                  <Text style={[s.small, { marginTop: 18, textAlign: 'center' }]}>
+                    Fieldmark · {T.version} {Constants.expoConfig?.version}
+                  </Text>
+                </View>
+              )}
+            />
           </View>
         )}
 
         {/* Нижнее меню */}
         <SafeAreaView edges={['bottom']} style={s.tabs}>
-          <Tab label="Объекты" icon="⌂" active={tab === 'site'} onPress={() => {
-            if (tab === 'site') { setStartUrl(country.site + `#h${Date.now()}`); }
-            setTab('site');
-          }} />
-          <Tab label="Избранное" icon="★" badge={favs.length} active={tab === 'favs'} onPress={() => setTab('favs')} />
-          <Tab label="Позвонить" icon="✆" active={false} onPress={call} />
-          <Tab label="Ещё" icon="☰" active={tab === 'contact'} onPress={() => setTab('contact')} />
+          <Tab
+            label={T.home}
+            icon={active === 'home' ? 'map' : 'map-outline'}
+            active={active === 'home'}
+            onPress={() => {
+              if (tab === 'site' && active === 'home') setStartUrl(country.site + `#h${Date.now()}`);
+              else if (active === 'add') setStartUrl(country.site + `#h${Date.now()}`);
+              setTab('site');
+            }}
+          />
+          <Tab
+            label={T.favs}
+            icon={active === 'favs' ? 'heart' : 'heart-outline'}
+            badge={allFavs.length}
+            active={active === 'favs'}
+            onPress={() => setTab('favs')}
+          />
+          <Tab
+            label={T.add}
+            icon={active === 'add' ? 'add-circle' : 'add-circle-outline'}
+            active={active === 'add'}
+            onPress={() => {
+              setTab('site');
+              if (!onOwner) setStartUrl(country.site + `/owner/#o${Date.now()}`);
+            }}
+          />
+          <Tab
+            label={T.more}
+            icon={active === 'more' ? 'menu' : 'menu-outline'}
+            active={active === 'more'}
+            onPress={() => setTab('more')}
+          />
         </SafeAreaView>
       </SafeAreaView>
     </SafeAreaProvider>
   );
 }
 
-function Tab(p: { label: string; icon: string; active: boolean; badge?: number; onPress: () => void }) {
+function Tab(p: { label: string; icon: any; active: boolean; badge?: number; onPress: () => void }) {
   return (
     <Pressable onPress={p.onPress} style={s.tab} hitSlop={6}>
-      <Text style={[s.tabIcon, p.active && { color: C.ink }]}>{p.icon}</Text>
-      <Text style={[s.tabLbl, p.active && { color: C.ink, fontWeight: '700' }]}>{p.label}</Text>
+      <Ionicons name={p.icon} size={23} color={p.active ? C.ink : '#9A9AA3'} />
+      <Text style={[s.tabLbl, p.active && { color: C.ink, fontWeight: '700' }]} numberOfLines={1}>
+        {p.label}
+      </Text>
       {!!p.badge && (
         <View style={s.badge}>
           <Text style={s.badgeTxt}>{p.badge > 99 ? '99+' : p.badge}</Text>
@@ -451,14 +760,14 @@ function Tab(p: { label: string; icon: string; active: boolean; badge?: number; 
   );
 }
 
-function Offline({ onRetry }: { onRetry: () => void }) {
+function Offline({ onRetry, T }: { onRetry: () => void; T: Dict }) {
   return (
     <View style={[s.fill, s.center, { backgroundColor: C.bg, padding: 32 }]}>
-      <Text style={{ fontSize: 40 }}>📡</Text>
-      <Text style={[s.h1, { textAlign: 'center' }]}>Нет соединения</Text>
-      <Text style={[s.empty, { textAlign: 'center' }]}>Проверьте интернет. Избранное доступно и без сети.</Text>
+      <Ionicons name="cloud-offline-outline" size={44} color={C.mute} />
+      <Text style={[s.h1, { textAlign: 'center' }]}>{T.offline}</Text>
+      <Text style={[s.empty, { textAlign: 'center' }]}>{T.offlineHint}</Text>
       <Pressable style={[s.bigBtn, { backgroundColor: C.ink, alignSelf: 'stretch' }]} onPress={onRetry}>
-        <Text style={s.bigBtnTxt}>Повторить</Text>
+        <Text style={s.bigBtnTxt}>{T.retry}</Text>
       </Pressable>
     </View>
   );
@@ -468,39 +777,68 @@ const s = StyleSheet.create({
   fill: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
   hidden: { position: 'absolute', width: 0, height: 0, opacity: 0 },
-  loader: { position: 'absolute', top: 12, alignSelf: 'center', backgroundColor: '#fff', borderRadius: 20, padding: 8, borderWidth: 1, borderColor: C.line },
+  loader: {
+    position: 'absolute', top: 12, alignSelf: 'center', backgroundColor: '#fff', borderRadius: 20,
+    padding: 8, borderWidth: 1, borderColor: C.line,
+  },
+  backBtn: {
+    position: 'absolute', left: 12, top: 10, flexDirection: 'row', alignItems: 'center', gap: 2,
+    backgroundColor: '#fff', borderRadius: 22, paddingVertical: 8, paddingLeft: 8, paddingRight: 14,
+    borderWidth: 1, borderColor: C.line, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 }, elevation: 4,
+  },
+  backTxt: { fontSize: 15, fontWeight: '600', color: C.ink },
 
   pickWrap: { flex: 1, padding: 24, justifyContent: 'center' },
-  pickLogo: { width: '100%', height: 180, marginBottom: 24 },
+  pickLogo: { width: '100%', height: 160, marginBottom: 24 },
   pickHint: { color: '#B9B9C0', textAlign: 'center', marginBottom: 20, fontSize: 15 },
-  pickBtn: { flexDirection: 'row', alignItems: 'center', backgroundColor: '#232328', borderRadius: 18, padding: 18, marginBottom: 12, borderWidth: 1, borderColor: '#33333A' },
+  pickBtn: {
+    flexDirection: 'row', alignItems: 'center', backgroundColor: '#232328', borderRadius: 18, padding: 18,
+    marginBottom: 12, borderWidth: 1, borderColor: '#33333A',
+  },
   pickFlag: { fontSize: 34, marginRight: 14 },
-  pickTitle: { color: '#fff', fontSize: 20, fontWeight: '700' },
+  pickTitle: { color: '#fff', fontSize: 19, fontWeight: '700' },
   pickSub: { color: '#9A9AA3', fontSize: 13, marginTop: 2 },
-  pickArrow: { color: '#fff', fontSize: 28, marginLeft: 8 },
-  pickFoot: { color: '#77777F', textAlign: 'center', marginTop: 16, fontSize: 12 },
+  pickFoot: { color: '#77777F', textAlign: 'center', marginTop: 12, fontSize: 12 },
 
   tabs: { flexDirection: 'row', borderTopWidth: 1, borderTopColor: C.line, backgroundColor: '#fff' },
-  tab: { flex: 1, alignItems: 'center', paddingVertical: 8 },
-  tabIcon: { fontSize: 20, color: '#9A9AA3' },
+  tab: { flex: 1, alignItems: 'center', paddingTop: 7, paddingBottom: 5 },
   tabLbl: { fontSize: 11, color: '#9A9AA3', marginTop: 2 },
-  badge: { position: 'absolute', top: 4, right: '28%', backgroundColor: C.gold, borderRadius: 9, minWidth: 18, paddingHorizontal: 4, alignItems: 'center' },
+  badge: {
+    position: 'absolute', top: 3, right: '26%', backgroundColor: C.gold, borderRadius: 9, minWidth: 18,
+    paddingHorizontal: 4, alignItems: 'center',
+  },
   badgeTxt: { fontSize: 11, fontWeight: '700', color: C.ink },
-
-  favFab: { position: 'absolute', right: 14, bottom: 14, backgroundColor: C.ink, borderRadius: 24, paddingHorizontal: 16, paddingVertical: 11, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 }, elevation: 5 },
-  favFabTxt: { color: '#fff', fontWeight: '700', fontSize: 14 },
 
   h1: { fontSize: 24, fontWeight: '800', color: C.ink, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 8 },
   empty: { color: C.mute, fontSize: 15, paddingHorizontal: 16, lineHeight: 21 },
-  favRow: { backgroundColor: C.card, borderRadius: 16, padding: 16, borderWidth: 1, borderColor: C.line },
+  emptyBox: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, marginBottom: 80 },
+  favRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: C.card, borderRadius: 16,
+    padding: 10, borderWidth: 1, borderColor: C.line,
+  },
+  favImg: { width: 68, height: 68, borderRadius: 12, backgroundColor: C.line },
   favTitle: { fontSize: 16, fontWeight: '700', color: C.ink },
-  favSub: { fontSize: 12, color: C.mute, marginTop: 4 },
+  favSub: { fontSize: 13, color: C.mute, marginTop: 3 },
+  favPrice: { fontSize: 13, color: C.ink, fontWeight: '700', marginTop: 3 },
 
-  bigBtn: { borderRadius: 16, paddingVertical: 16, alignItems: 'center', marginTop: 12 },
+  bigBtn: {
+    flexDirection: 'row', gap: 10, borderRadius: 16, paddingVertical: 15, alignItems: 'center',
+    justifyContent: 'center', marginTop: 12,
+  },
   bigBtnTxt: { color: '#fff', fontSize: 17, fontWeight: '700' },
-  sep: { height: 1, backgroundColor: C.line, marginVertical: 24 },
+  sep: { height: 1, backgroundColor: C.line, marginVertical: 22 },
   small: { color: C.mute, fontSize: 13, marginBottom: 8 },
-  chip: { borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, backgroundColor: '#fff' },
+  chips: { flexDirection: 'row', gap: 10, flexWrap: 'wrap' },
+  chip: {
+    borderWidth: 1, borderColor: C.line, borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10,
+    backgroundColor: '#fff',
+  },
+  chipOn: { backgroundColor: C.ink, borderColor: C.ink },
   chipTxt: { fontSize: 15, color: C.ink, fontWeight: '600' },
-  link: { color: C.blue, fontSize: 15 },
+  row: {
+    flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 14,
+    paddingHorizontal: 14, paddingVertical: 14, borderWidth: 1, borderColor: C.line, marginBottom: 10,
+  },
+  rowTxt: { flex: 1, fontSize: 16, color: C.ink, fontWeight: '600' },
 });
