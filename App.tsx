@@ -199,8 +199,26 @@ const countryByHost = (h: string): Country | null =>
 /* JS на сайте: сообщает заголовок/адрес страницы (fm-app-ui.js на сайте шлёт избранное, язык и «поделиться») */
 const INJECT = `
 (function(){
-  function send(){ try{ window.ReactNativeWebView.postMessage(JSON.stringify({t:'page',title:document.title||'',url:location.href})); }catch(e){} }
-  send();
+  /* есть ли на странице своя кнопка «назад / на главную» вверху */
+  function ownBack(){
+    try{
+      var els=document.querySelectorAll('a,button');
+      for(var i=0;i<els.length;i++){
+        var e=els[i]; var r=e.getBoundingClientRect();
+        if(!r.width||!r.height||r.top>260||r.top<-5) continue;
+        var cs=getComputedStyle(e); if(cs.display==='none'||cs.visibility==='hidden') continue;
+        var cl=(e.className&&e.className.baseVal!==undefined?e.className.baseVal:e.className)||'';
+        if(/back|fm-back|home-link/i.test(cl)) return true;
+        var tx=(e.textContent||'').trim();
+        if(tx.length<40&&/(назад|на главную|главная|на карту|карта|back|home|map|հետ|գլխավոր|քարտեզ|უკან|მთავარ|რუკა|‹|←)/i.test(tx)) return true;
+        var h=e.getAttribute&&e.getAttribute('href');
+        if(h&&/^(\/|\/index\.html|https?:\/\/[^\/]+\/?)$/.test(h)&&!e.querySelector('img,svg')&&tx) return true;
+      }
+    }catch(x){}
+    return false;
+  }
+  function send(){ try{ window.ReactNativeWebView.postMessage(JSON.stringify({t:'page',title:document.title||'',url:location.href,ownBack:ownBack()})); }catch(e){} }
+  send(); setTimeout(send,800); setTimeout(send,2000);
   var _p=history.pushState; history.pushState=function(){ _p.apply(this,arguments); setTimeout(send,300); };
   window.addEventListener('popstate',function(){ setTimeout(send,300); });
   document.documentElement.classList.add('fm-app');
@@ -219,7 +237,7 @@ export default function App() {
   const [online, setOnline] = useState(true);
   const [loading, setLoading] = useState(true);
   const [canBack, setCanBack] = useState(false);
-  const [page, setPage] = useState<{ url: string; title: string }>({ url: '', title: '' });
+  const [page, setPage] = useState<{ url: string; title: string; ownBack?: boolean }>({ url: '', title: '' });
   const [startUrl, setStartUrl] = useState<string>('');
   const [webKey, setWebKey] = useState(0);
   const web = useRef<WebView>(null);
@@ -369,7 +387,7 @@ export default function App() {
       return;
     }
     if (!m || !m.t) return;
-    if (m.t === 'page') setPage({ url: m.url, title: m.title });
+    if (m.t === 'page') setPage({ url: m.url, title: m.title, ownBack: !!m.ownBack });
     else if (m.t === 'favs' && Array.isArray(m.list) && country) {
       const h = country.host;
       const drop = pending[h] || [];
@@ -505,7 +523,7 @@ export default function App() {
   const onOwner = /\/owner/.test(pathOf(page.url));
   const active: 'home' | 'favs' | 'add' | 'more' =
     tab === 'favs' ? 'favs' : tab === 'more' ? 'more' : onOwner ? 'add' : 'home';
-  const showBack = tab === 'site' && canBack && !!page.url && !isHome(page.url) && !hasOwnBack(page.url);
+  const showBack = tab === 'site' && canBack && !!page.url && !isHome(page.url) && !hasOwnBack(page.url) && !page.ownBack;
 
   /* скрипт до загрузки: язык, выбранный в приложении, — один раз для каждого сайта */
   const BEFORE = `(function(){try{var k='fm-app-lang-set';if(!localStorage.getItem(k)){var l=${JSON.stringify(
@@ -802,7 +820,7 @@ const s = StyleSheet.create({
     padding: 8, borderWidth: 1, borderColor: C.line,
   },
   backBtn: {
-    position: 'absolute', left: 12, top: 10, flexDirection: 'row', alignItems: 'center', gap: 2,
+    position: 'absolute', left: 12, bottom: 14, flexDirection: 'row', alignItems: 'center', gap: 2,
     backgroundColor: '#fff', borderRadius: 22, paddingVertical: 8, paddingLeft: 8, paddingRight: 14,
     borderWidth: 1, borderColor: C.line, shadowColor: '#000', shadowOpacity: 0.12, shadowRadius: 8,
     shadowOffset: { width: 0, height: 2 }, elevation: 4,
