@@ -1,0 +1,67 @@
+name: iOS e2e test and screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      app_url:
+        description: 'URL of the EAS iOS simulator build (.tar.gz)'
+        required: true
+      device:
+        description: 'Simulator device name'
+        required: false
+        default: 'iPhone 16 Pro Max'
+
+jobs:
+  e2e:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download app
+        run: |
+          curl -sSL "${{ github.event.inputs.app_url }}" -o app.tar.gz
+          mkdir app && tar -xzf app.tar.gz -C app
+          find app -maxdepth 2 -name "*.app" -print
+
+      - name: Boot simulator
+        run: |
+          xcrun simctl list devices available | grep -i iphone | head -20
+          DEV="${{ github.event.inputs.device }}"
+          UDID=$(xcrun simctl list devices available | grep -F "$DEV (" | head -1 | grep -oE '[0-9A-F-]{36}')
+          if [ -z "$UDID" ]; then UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[6-9] Pro Max" | head -1 | grep -oE '[0-9A-F-]{36}'); fi
+          echo "UDID=$UDID" >> $GITHUB_ENV
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularMode active --cellularBars 4 --wifiBars 3 || true
+          APP=$(find app -maxdepth 2 -name "*.app" | head -1)
+          xcrun simctl install "$UDID" "$APP"
+
+      - name: Install Maestro
+        run: |
+          curl -Ls "https://get.maestro.mobile.dev" | bash
+          echo "$HOME/.maestro/bin" >> $GITHUB_PATH
+
+      - name: Run test
+        continue-on-error: true
+        run: |
+          mkdir -p shots
+          cd shots
+          maestro --device "$UDID" test ../.maestro/app-smoke.yaml --test-output-dir ../maestro-out --format junit --output ../maestro-out/report.xml 2>&1 | tee ../maestro-out-log.txt
+
+      - name: Collect
+        if: always()
+        run: |
+          mkdir -p result
+          cp -R shots result/ 2>/dev/null || true
+          cp -R maestro-out result/ 2>/dev/null || true
+          cp maestro-out-log.txt result/ 2>/dev/null || true
+          find ~/.maestro/tests -name "*.png" -exec cp {} result/ \; 2>/dev/null || true
+          xcrun simctl io "$UDID" screenshot result/zz_final.png || true
+          ls -R result | head -80
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-result
+          path: result

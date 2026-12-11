@@ -1,0 +1,73 @@
+appId: am.fieldmark.app
+name: Fieldmark smoke test and store screenshots
+---
+- launchApp:
+    clearState: true
+    permissions:
+      all: allow
+- extendedWaitUntil:
+    visible: ".*Армения.*"
+    timeout: 30000
+- tapOn: ".*Армения.*"
+- tapOn: "English"
+- extendedWaitUntil:
+    visible: "Properties"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 20000
+- takeScreenshot: 01_map
+
+# More tab: sections, back button
+- tapOn: "More"
+- assertVisible: "My account"
+- assertVisible: "Projects"
+- assertVisible: "About us"
+- assertVisible: "Contacts"
+- takeScreenshot: 05_more
+- tapOn: "Back"
+- assertNotVisible: "My account"
+
+# Projects -> property page -> save to favorites
+- tapOn: "More"
+- tapOn: "Projects"
+- scrollUntilVisible:
+    element: "Sunday Towers"
+    timeout: 40000
+    direction: DOWN
+- tapOn: "Sunday Towers"
+- extendedWaitUntil:
+    visible: "Save"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: 02_property
+- tapOn: "Save"
+- extendedWaitUntil:
+    visible: "Saved"
+    timeout: 8000
+
+# Favorites tab shows the saved property
+- tapOn: "Favorites"
+- extendedWaitUntil:
+    visible: ".*Sunday Towers.*"
+    timeout: 10000
+- takeScreenshot: 03_favorites
+
+# Properties tab returns straight to the map
+- tapOn: "Properties"
+- assertNotVisible: "Saved"
+- takeScreenshot: 04_map_return
+
+# List tab opens the owner cabinet; its own Home link returns to the map
+- tapOn: "List"
+- extendedWaitUntil:
+    visible: ".*Home.*"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 8000
+- takeScreenshot: 06_owner
+- tapOn: ".*Home.*"
+- extendedWaitUntil:
+    notVisible: ".*Home.*"
+    timeout: 10000
+- takeScreenshot: 07_after_home
