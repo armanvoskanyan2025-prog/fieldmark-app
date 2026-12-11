@@ -6,6 +6,7 @@ import {
   FlatList,
   Image,
   Linking,
+  PanResponder,
   Platform,
   Pressable,
   Share,
@@ -520,6 +521,24 @@ export default function App() {
   const wa = () =>
     Linking.openURL(`https://wa.me/${country.whatsapp}?text=${encodeURIComponent(T.waHello)}`).catch(() => {});
 
+  /* «Объекты», «Назад» и свайп вправо — всегда на карту */
+  const goMap = () => {
+    if (!(tab === 'site' && isHome(page.url))) setStartUrl(country.site + `/#h${Date.now()}`);
+    setTab('site');
+  };
+  const swipe = PanResponder.create({
+    onMoveShouldSetPanResponder: (_e, g) => g.dx > 18 && Math.abs(g.dy) < Math.abs(g.dx) * 0.6,
+    onPanResponderRelease: (_e, g) => {
+      if (g.dx > 70 && Math.abs(g.dy) < 80) goMap();
+    },
+  });
+  const BackBar = () => (
+    <Pressable onPress={goMap} hitSlop={10} style={({ pressed }) => [s.topBack, pressed && { opacity: 0.6 }]}>
+      <Ionicons name="chevron-back" size={22} color={C.ink} />
+      <Text style={s.topBackTxt}>{T.back}</Text>
+    </Pressable>
+  );
+
   const onOwner = /\/owner/.test(pathOf(page.url));
   const active: 'home' | 'favs' | 'add' | 'more' =
     tab === 'favs' ? 'favs' : tab === 'more' ? 'more' : onOwner ? 'add' : 'home';
@@ -588,8 +607,9 @@ export default function App() {
         </View>
 
         {tab === 'favs' && (
-          <View style={[s.fill, { backgroundColor: C.bg }]}>
-            <Text style={s.h1}>{T.favs}</Text>
+          <View style={[s.fill, { backgroundColor: C.bg }]} {...swipe.panHandlers}>
+            <BackBar />
+            <Text style={[s.h1, { paddingTop: 4 }]}>{T.favs}</Text>
             {allFavs.length === 0 ? (
               <View style={s.emptyBox}>
                 <Ionicons name="heart-outline" size={42} color={C.mute} />
@@ -654,7 +674,8 @@ export default function App() {
         )}
 
         {tab === 'more' && (
-          <View style={[s.fill, { backgroundColor: C.bg }]}>
+          <View style={[s.fill, { backgroundColor: C.bg }]} {...swipe.panHandlers}>
+            <BackBar />
             <FlatList
               data={[0]}
               keyExtractor={() => 'more'}
@@ -750,9 +771,7 @@ export default function App() {
             icon={active === 'home' ? 'map' : 'map-outline'}
             active={active === 'home'}
             onPress={() => {
-              /* «Объекты» всегда ведёт на карту, с любой вкладки и любой страницы */
-              if (!(tab === 'site' && isHome(page.url))) setStartUrl(country.site + `/#h${Date.now()}`);
-              setTab('site');
+              goMap();
             }}
           />
           <Tab
@@ -827,6 +846,8 @@ const s = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 }, elevation: 4,
   },
   backTxt: { fontSize: 15, fontWeight: '600', color: C.ink },
+  topBack: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', paddingLeft: 10, paddingRight: 14, paddingTop: 10, paddingBottom: 4 },
+  topBackTxt: { fontSize: 17, fontWeight: '600', color: C.ink },
 
   pickWrap: { flex: 1, padding: 24, justifyContent: 'center' },
   pickLogo: { width: '100%', height: 160, marginBottom: 24 },
