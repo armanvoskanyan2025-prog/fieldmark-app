@@ -42,6 +42,14 @@ jobs:
             mkdir -p shots maestro-out
             cd shots && (maestro test ../.maestro/app-smoke.yaml --test-output-dir ../maestro-out --format junit --output ../maestro-out/report.xml > ../maestro-out/log.txt 2>&1 || echo "TEST FAILED" >> ../maestro-out/log.txt); cd ..; adb exec-out screencap -p > shots/zz_final.png || true
 
+      - name: Report result as annotation
+        if: always()
+        run: |
+          S=$(ls shots | tr '\n' ' ')
+          L=$(grep -vE '^\s*$' maestro-out/log.txt | tail -45 | sed 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g')
+          echo "::notice title=shots::$S"
+          echo "::notice title=maestro::$L"
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
